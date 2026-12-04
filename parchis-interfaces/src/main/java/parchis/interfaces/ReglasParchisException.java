@@ -1,20 +1,20 @@
 package parchis.interfaces;
 
-/**
- * Error de negocio del subsistema de reglas. El flujo indica que alterno del
- * CU-01 ocurrio, para que la presentacion y las pruebas lo distingan.
- */
+/** Error de negocio del subsistema Reglas; el flujo dice que alterno del caso de uso ocurrio. */
 public class ReglasParchisException extends Exception {
 
     private static final long serialVersionUID = 1L;
 
+    /** Flujos alternos de CU-03, CU-04 y CU-05. */
     public enum Flujo {
-        /** A2: el jugador quiso tirar fuera de su turno. */
-        A2_NO_ES_SU_TURNO,
-        /** A3: el rival todavia no esta en la partida. */
-        A3_FALTA_RIVAL,
-        /** Errores al unirse (id repetido, nombre vacio, partida llena). */
-        REGLA_DE_PARTIDA
+        CU03_NO_ES_SU_TURNO,
+        CU03_PARTIDA_NO_INICIADA,
+        CU03_DEBE_MOVER_FICHA,
+        CU03_DEBE_LANZAR_DADO,
+        CU03_MOVIMIENTO_INVALIDO,
+        CU04_YA_ABANDONO,
+        CU05_PARTIDA_TERMINADA,
+        CU05_ERROR_ESTADISTICAS
     }
 
     private final Flujo flujo;

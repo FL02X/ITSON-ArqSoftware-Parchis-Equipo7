@@ -6,50 +6,94 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Fotografia del juego que la fachada entrega a la presentacion.
- * Inmutable: la presentacion no puede cambiar el estado del subsistema.
+ * Foto completa de la partida que la presentacion dibuja (CU-03, CU-04, CU-05).
+ * Inmutable y serializable: viaja entre capas sin logica de negocio.
  */
 public class EstadoJuegoDTO implements Serializable {
 
     private static final long serialVersionUID = 1L;
 
-    private final List<JugadorDTO> jugadores;
-    private final int idJugadorEnTurno;
-    private final int ultimoDado;
-    private final String mensajeEstado;
+    private final List<JugadorPartidaDTO> jugadores;
+    private final String jugadorEnTurno;
+    private final int dado1;
+    private final int dado2;
+    private final FasePartida fase;
+    private final int pasosPendientes;
+    private final List<Integer> fichasMovibles;
+    private final String ganador;
+    private final String mensaje;
 
-    public EstadoJuegoDTO(List<JugadorDTO> jugadores, int idJugadorEnTurno, int ultimoDado, String mensajeEstado) {
-        this.jugadores = Collections.unmodifiableList(new ArrayList<JugadorDTO>(jugadores));
-        this.idJugadorEnTurno = idJugadorEnTurno;
-        this.ultimoDado = ultimoDado;
-        this.mensajeEstado = mensajeEstado;
+    public EstadoJuegoDTO(List<JugadorPartidaDTO> jugadores, String jugadorEnTurno, int dado1, int dado2, FasePartida fase, int pasosPendientes, List<Integer> fichasMovibles, String ganador, String mensaje) {
+        this.jugadores = jugadores == null ? Collections.<JugadorPartidaDTO>emptyList() : Collections.unmodifiableList(new ArrayList<JugadorPartidaDTO>(jugadores));
+        this.jugadorEnTurno = jugadorEnTurno;
+        this.dado1 = dado1;
+        this.dado2 = dado2;
+        this.fase = fase;
+        this.pasosPendientes = pasosPendientes;
+        this.fichasMovibles = fichasMovibles == null ? Collections.<Integer>emptyList() : Collections.unmodifiableList(new ArrayList<Integer>(fichasMovibles));
+        this.ganador = ganador;
+        this.mensaje = mensaje;
     }
 
-    public List<JugadorDTO> getJugadores() {
+    public List<JugadorPartidaDTO> getJugadores() {
         return jugadores;
     }
 
-    /** Id del jugador en turno, o 0 si la partida aun no tiene a todos sus jugadores. */
-    public int getIdJugadorEnTurno() {
-        return idJugadorEnTurno;
+    public String getJugadorEnTurno() {
+        return jugadorEnTurno;
     }
 
-    /** Ultimo valor del dado, o 0 si nadie ha tirado. */
-    public int getUltimoDado() {
-        return ultimoDado;
+    /** Primer dado del ultimo lanzamiento (0 si aun nadie lanza). */
+    public int getDado1() {
+        return dado1;
     }
 
-    public String getMensajeEstado() {
-        return mensajeEstado;
+    public int getDado2() {
+        return dado2;
     }
 
-    /** Busca un jugador por id; null si no esta. */
-    public JugadorDTO getJugador(int id) {
-        for (JugadorDTO j : jugadores) {
-            if (j.getId() == id) {
+    public FasePartida getFase() {
+        return fase;
+    }
+
+    public int getPasosPendientes() {
+        return pasosPendientes;
+    }
+
+    public List<Integer> getFichasMovibles() {
+        return fichasMovibles;
+    }
+
+    public String getGanador() {
+        return ganador;
+    }
+
+    public String getMensaje() {
+        return mensaje;
+    }
+
+    /** El jugador con ese nombre, o null. */
+    public JugadorPartidaDTO getJugador(String nombre) {
+        for (JugadorPartidaDTO j : jugadores) {
+            if (j.getNombre().equals(nombre)) {
                 return j;
             }
         }
         return null;
     }
+
+    /** El jugador de esta computadora, o null. */
+    public JugadorPartidaDTO getJugadorLocal() {
+        for (JugadorPartidaDTO j : jugadores) {
+            if (j.isLocal()) {
+                return j;
+            }
+        }
+        return null;
+    }
+
+    public boolean isTerminada() {
+        return fase == FasePartida.TERMINADA;
+    }
+
 }

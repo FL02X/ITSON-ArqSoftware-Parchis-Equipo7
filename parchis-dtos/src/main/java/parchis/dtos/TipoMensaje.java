@@ -1,13 +1,22 @@
 package parchis.dtos;
 
 /**
- * Tipos de mensaje que viajan entre computadoras.
+ * Tipos de mensaje entre computadoras.
+ * TEXTO es del prototipo del Hito 2A; los demas son del juego.
  */
 public enum TipoMensaje {
-    /** Texto libre (prototipo del estilo, Hito 2A). */
+    /** Texto libre del prototipo P2P. */
     TEXTO,
-    /** Un jugador se une a la partida. Contenido: id|nombre|color */
+    /** CU-01: un jugador se registra en la sala. */
     UNIRSE,
-    /** Un jugador ejercio su turno. Contenido: numeroTurno|idJugador|dado */
-    TURNO
+    /** CU-01: el anfitrion le manda la sala completa a quien se acaba de unir. */
+    SALA,
+    /** CU-02: el anfitrion inicia la partida. */
+    INICIAR,
+    /** CU-03: el jugador en turno lanzo el dado; el valor viaja en el mensaje. */
+    DADO,
+    /** CU-03: el jugador en turno movio una ficha. */
+    MOVER,
+    /** CU-04: un jugador abandona la partida. */
+    ABANDONAR
 }

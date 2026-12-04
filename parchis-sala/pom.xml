@@ -10,9 +10,9 @@
         <version>1.0-SNAPSHOT</version>
     </parent>
 
-    <artifactId>parchis-reglas-mock</artifactId>
+    <artifactId>parchis-sala</artifactId>
     <packaging>jar</packaging>
-    <description>Subsistema de reglas simulado en memoria (Hito 2A).</description>
+    <description>Subsistema Sala: CU-01 Registrarse y unirse a la sala y CU-02 Iniciar partida.</description>
 
     <dependencies>
         <dependency>
@@ -23,6 +23,16 @@
         <dependency>
             <groupId>itson.parchis</groupId>
             <artifactId>parchis-dtos</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>itson.parchis</groupId>
+            <artifactId>parchis-comunicacion-api</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>itson.parchis</groupId>
+            <artifactId>parchis-perfiles</artifactId>
             <version>${project.version}</version>
         </dependency>
     </dependencies>

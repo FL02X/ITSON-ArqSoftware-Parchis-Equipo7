@@ -3,27 +3,25 @@ package parchis.dtos;
 import java.io.Serializable;
 
 /**
- * Datos de un jugador que viajan de la fachada a la presentacion.
- * Es Serializable porque en el Hito 2B viajara entre peers.
+ * Un jugador inscrito en la sala (CU-01).
+ * Inmutable y serializable: viaja entre capas sin logica de negocio.
  */
 public class JugadorDTO implements Serializable {
 
     private static final long serialVersionUID = 1L;
 
-    private final int id;
     private final String nombre;
     private final String color;
-    private final int casillaActual;
+    private final String avatar;
+    private final boolean anfitrion;
+    private final boolean local;
 
-    public JugadorDTO(int id, String nombre, String color, int casillaActual) {
-        this.id = id;
+    public JugadorDTO(String nombre, String color, String avatar, boolean anfitrion, boolean local) {
         this.nombre = nombre;
         this.color = color;
-        this.casillaActual = casillaActual;
-    }
-
-    public int getId() {
-        return id;
+        this.avatar = avatar;
+        this.anfitrion = anfitrion;
+        this.local = local;
     }
 
     public String getNombre() {
@@ -34,7 +32,21 @@ public class JugadorDTO implements Serializable {
         return color;
     }
 
-    public int getCasillaActual() {
-        return casillaActual;
+    public String getAvatar() {
+        return avatar;
     }
+
+    public boolean isAnfitrion() {
+        return anfitrion;
+    }
+
+    public boolean isLocal() {
+        return local;
+    }
+
+    @Override
+    public String toString() {
+        return nombre + " (" + color + ")";
+    }
+
 }
