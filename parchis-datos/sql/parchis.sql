@@ -1,15 +1,14 @@
--- Base de datos del Parchis en red (Hito 2B).
--- Cada computadora guarda los perfiles de quienes juegan en ella.
--- Ejecutar una vez en MySQL Workbench o en la consola de MySQL.
-
-CREATE DATABASE IF NOT EXISTS parchis
-    CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-
+-- Base de datos local del Parchis en red: cada computadora guarda los perfiles
+-- de quienes juegan en ella (estilo peer-to-peer, sin servidor central).
+-- Ejecutar completo en MySQL Workbench (rayo). Borra la tabla del Hito 2B si existe.
+CREATE DATABASE IF NOT EXISTS parchis CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE parchis;
 
-CREATE TABLE IF NOT EXISTS perfil (
-    nombre            VARCHAR(30) PRIMARY KEY,
+DROP TABLE IF EXISTS perfil;
+CREATE TABLE perfil (
+    nombre            VARCHAR(20) PRIMARY KEY,
     color_preferido   VARCHAR(10) NOT NULL,
+    avatar            VARCHAR(40) NOT NULL,
     partidas_jugadas  INT NOT NULL DEFAULT 0,
     partidas_ganadas  INT NOT NULL DEFAULT 0
 );
