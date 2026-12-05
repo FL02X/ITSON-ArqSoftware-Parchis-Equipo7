@@ -1,70 +1,80 @@
-# ITSON-ArqSoftware-Parchis-Equipo5
+# Parchís en red — Equipo 7 (Arquitectura de Software, ITSON)
 
-Juan Pedro Gastelum Romero |
-Diego González Domínguez |
-Cesar Armando Gaxiola Ley |
-Hiddekel Yocupicio Ruiz |
+Parchís para 2 a 4 jugadores, **una computadora por jugador**, con el estilo arquitectónico
+**peer-to-peer** encapsulado en el subsistema de comunicación. Interfaz en Java Swing según los
+storyboards de Figma; el perfil y las estadísticas de cada jugador se guardan en el MySQL de su
+propia computadora.
 
-## Unidad II – Parchís en red
+| Caso de uso | Integrante |
+|---|---|
+| CU-01 Registrarse y unirse a la sala | Juan Pedro Gastelum Romero |
+| CU-02 Iniciar partida | Diego González Domínguez |
+| CU-03 Lanzar dados y mover ficha | Cesar Armando Gaxiola Ley |
+| CU-04 Abandonar partida | Diego González Domínguez |
+| CU-05 Terminar partida y registrar estadísticas | Hiddekel Yocupicio Ruiz |
 
-**CU-01: Ejercer turno (Tirar dado).** El jugador en turno presiona el botón, se tira el dado,
-su ficha avanza y el turno pasa al rival. Las pantallas se actualizan con Observer.
-**Estilo arquitectónico:** Peer-to-peer.
-
-| Flujo | Qué pasa | Dónde falla |
-|---|---|---|
-| Principal | Tirar dado → avanzar → pasar el turno | – |
-| A2 | El jugador presiona el botón cuando no es su turno | `ejercerTurno` lanza `ReglasParchisException` (A2_NO_ES_SU_TURNO) |
-| A3 | El jugador presiona el botón y su rival aún no se une | `ejercerTurno` lanza `ReglasParchisException` (A3_FALTA_RIVAL) |
-
-El código parte del MVC de la Unidad I (etiqueta `unidad-1`) y conserva sus nombres.
-
-## Módulos (uno por componente de la vista de componentes)
+## Componentes (un módulo Maven por componente, un .jar por módulo)
 
 | Capa | Módulo | Contenido | Depende de |
 |---|---|---|---|
-| Presentación | `parchis-presentacion` | `TableroView`, `TurnoController`, `JuegoModel`, `ObservadorJuego`, `Main` | dtos, interfaces, fabrica |
-| Negocio | `parchis-fabrica` | `FabricaReglas`: la **única** clase que conoce las implementaciones | interfaces, reglas, reglas-mock, comunicacion-api, p2p, perfiles, datos |
-| Negocio | `parchis-interfaces` | `IReglasParchisFachada`, `ObservadorReglas`, `ReglasParchisException` | dtos |
-| Negocio | `parchis-reglas` | Subsistema Reglas **real**: `FachadaReglas`, `EstadoPartida`, `Dado`, `ValidacionTurno` (`RivalPresente`, `TurnoDelJugador`), `Jugador` | interfaces, dtos, comunicacion-api, perfiles |
-| Negocio | `parchis-reglas-mock` | `ReglasParchisMock` (Hito 2A) | interfaces, dtos |
-| Negocio | `parchis-comunicacion-api` | `IComunicacion`, `ReceptorMensajes` | dtos |
-| Negocio | `parchis-p2p` | Subsistema Comunicación P2P: `Peer` implementa `IComunicacion`; `ProtocoloP2P`, `EscuchaConexiones`, `PrototipoP2P` | comunicacion-api, dtos |
-| Negocio | `parchis-perfiles` | Objeto de negocio `PerfilBO`, `NegocioException` | datos, dtos |
-| Datos | `parchis-datos` | `IPerfilDAO`, `PerfilDAOMySQL` (todo el SQL), `PerfilEntidad`, `ConexionBD`, `PersistenciaException` | driver de MySQL |
-| – | `parchis-dtos` | `JugadorDTO`, `EstadoJuegoDTO`, `ResultadoTurnoDTO`, `MensajeDTO`, `TipoMensaje`, `PerfilDTO` | – |
+| Presentación | `parchis-presentacion` | Pantallas Swing (MVC): `VentanaPrincipal`, vistas, `SalaModel`, `PartidaModel`, `ControlSala`, `ControlPartida` | dtos, interfaces, fabrica |
+| Negocio | `parchis-fabrica` | `FabricaParchis`: la **única** clase que conoce las implementaciones | interfaces, sala, reglas, p2p, perfiles, datos, comunicacion-api |
+| Negocio | `parchis-interfaces` | `IFachadaSala`, `IReglasParchisFachada`, `IInicioPartida`, observadores y excepciones | dtos |
+| Negocio | `parchis-sala` | «subsystem» Sala: CU-01 y CU-02 (`FachadaSala`, validaciones) | interfaces, dtos, comunicacion-api, perfiles |
+| Negocio | `parchis-reglas` | «subsystem» Reglas: CU-03, CU-04 y CU-05 (`FachadaReglas`, `Partida`, reglas del Parchís) | interfaces, dtos, comunicacion-api, perfiles |
+| Negocio | `parchis-comunicacion-api` | «subsystem» Comunicación: `IComunicacion`, `IDescubrimientoSalas` | dtos |
+| Negocio | `parchis-p2p` | Estilo peer-to-peer: `Peer` (TCP), `DescubrimientoUDP`, `ProtocoloP2P` | comunicacion-api, dtos |
+| Negocio | `parchis-perfiles` | `PerfilBO` (objeto de negocio) | datos, dtos |
+| Datos | `parchis-datos` | `IPerfilDAO`, `PerfilDAOMySQL`, `PerfilDAOMemoria`, `ConexionBD`, `sql/parchis.sql` | conector MySQL |
+| Transversal | `parchis-dtos` | DTOs inmutables y serializables | — |
 
-Reglas usa la red solo por `IComunicacion` (no sabe que el estilo es P2P) y el perfil solo por `PerfilBO`.
-Cambiar el mock por el real es una línea en `FabricaReglas` (`USAR_MOCKS`).
+## Reglas implementadas
 
-## Preparar MySQL (una vez en cada computadora)
+Dos dados; se avanza la suma con una ficha. Se sale de casa con un 5 (en un dado o en la suma).
+Dobles: se vuelve a lanzar, y con barrera propia hay que abrirla; tres dobles seguidos regresan a
+casa la última ficha movida. Comer una ficha rival fuera de seguro da 20 casillas; llegar a la meta
+da 10. Dos fichas en una casilla forman barrera. Seguros: 5, 12, 17, 22, 29, 34, 39, 46, 51, 56, 63 y 68.
+Pasillo de 7 casillas; si la suma alcanza la meta, la ficha entra. Gana quien mete sus 4 fichas o
+quien queda solo cuando los demás abandonan.
 
-1. Ejecutar `parchis-datos/sql/parchis.sql` en MySQL Workbench. Crea la base `parchis` y la tabla `perfil`.
-2. Copiar `db.properties.ejemplo` como **`db.properties`** en la carpeta raíz del proyecto y poner su usuario y contraseña.
-   `db.properties` está en `.gitignore`: **nunca se sube**.
+## Requisitos
 
-## Cómo correr
+- JDK 8 o superior (probado con Temurin 21) y NetBeans con Maven.
+- MySQL 8 (Server + Workbench) en **cada** computadora.
+- Las computadoras en la misma red; permitir Java en el firewall de Windows.
 
-Abrir el proyecto padre en NetBeans → *Clean and Build*. Los argumentos se ponen en
-clic derecho en `parchis-presentacion` → *Properties → Run → Arguments*.
+## Configurar MySQL (una vez en cada computadora)
 
-| Argumentos | Qué hace |
-|---|---|
-| *(vacío)* | Las dos ventanas en esta computadora |
-| `solo` | Solo la ventana del Jugador 1 (para probar A3) |
-| `red Ana 5000` | **PC 1**: abre la partida como Jugador 1 (Rojo) y espera al rival |
-| `red Beto 5000 192.168.1.10:5000` | **PC 2**: se une a la PC 1 (su IP) como Jugador 2 (Azul) |
+1. En Workbench: *File → Open SQL Script* → `parchis-datos/sql/parchis.sql` → ejecutar (rayo).
+2. Copiar `db.properties.ejemplo` como `db.properties` en la carpeta del proyecto (o junto al .jar)
+   y poner la contraseña de MySQL. **`db.properties` nunca se sube a GitHub** (está en `.gitignore`).
+3. Verificar: `SELECT * FROM parchis.perfil;`
 
-Primero se corre la PC 1 y después la PC 2. Si no conecta: mismo Wi-Fi (o el hotspot de un celular)
-y permitir Java en el firewall de Windows.
+## Compilar y ejecutar
 
-**Prototipo P2P (Hito 2A):** clic derecho en `parchis-p2p` → *Properties → Run → Arguments*:
-`Ana 5000` en la PC 1 y `Beto 5000 192.168.1.10:5000` en la PC 2. Lo que se escribe en una consola
-aparece en la otra (`/peers`, `/salir`).
+- NetBeans: clic derecho en **Parchis en Red** → *Clean and Build*. Cada módulo deja su .jar en su
+  carpeta `target/`; `parchis-presentacion/target/parchis-juego.jar` trae todo para jugar.
+- Ejecutar: clic derecho en `parchis-presentacion` → *Run*, o en una terminal
+  `java -jar parchis-juego.jar` (con `db.properties` en la misma carpeta).
 
-## Consistencia entre pares (el riesgo del P2P)
+## Arrancar una partida
 
-- Un solo escritor a la vez: solo el jugador en turno puede tirar (`TurnoDelJugador`, A2).
-- El valor del dado viaja en el mensaje `TURNO numeroTurno|idJugador|dado`; el otro par no vuelve a tirar.
-- Cada par aplica solo el turno que espera (`numeroTurno + 1`, del jugador en turno); lo demás se descarta.
-- Si dos pares se conectan entre sí a la vez, ambos conservan la conexión que abrió el de nombre menor.
+1. Cada jugador abre el juego en su computadora y escribe su nombre.
+2. Uno elige **CREAR SALA**, el número de jugadores y comparte el **código de sala** de 5 dígitos.
+3. Los demás eligen **UNIRSE A SALA** y escriben el código. Si la red bloquea la búsqueda, pueden
+   escribir la IP y el puerto de la sala, por ejemplo `192.168.1.31:5000`.
+4. Con al menos 2 jugadores, el anfitrión presiona **EMPEZAR PARTIDA**.
+5. En su turno, cada jugador presiona **LANZAR DADOS** y hace clic en una de sus fichas marcadas.
+
+Para probar en una sola computadora se pueden abrir varias ventanas: cada una toma un puerto libre
+desde el 5000. Con `-Dparchis.modoPrueba=true` la ventana deja elegir los dados (solo para preparar
+los casos de prueba).
+
+## Consistencia entre pares (sin árbitro central)
+
+- **Un solo escritor:** solo actúa la computadora del jugador en turno.
+- **Los dados viajan:** el valor va en el mensaje `DADO`; las demás no vuelven a lanzar.
+- **Acciones numeradas:** `DADO` y `MOVER` llevan un número consecutivo. Una acción adelantada
+  espera a la que falta (llegan por conexiones distintas) y una repetida se descarta.
+- **Sala con anfitrión:** quien crea la sala atiende las solicitudes de una en una y reparte los
+  colores; `INICIAR` lleva la lista final para que todos empiecen igual.

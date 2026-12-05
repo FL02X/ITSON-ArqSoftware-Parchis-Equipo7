@@ -20,6 +20,8 @@
         <module>parchis-perfiles</module>
         <module>parchis-reglas</module>
         <module>parchis-sala</module>
+        <module>parchis-fabrica</module>
+        <module>parchis-presentacion</module>
     </modules>
 
     <properties>

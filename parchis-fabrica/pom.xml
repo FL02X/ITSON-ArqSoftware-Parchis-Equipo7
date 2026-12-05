@@ -12,7 +12,7 @@
 
     <artifactId>parchis-fabrica</artifactId>
     <packaging>jar</packaging>
-    <description>Unica clase que conoce las implementaciones concretas.</description>
+    <description>FabricaParchis: unica clase que conoce las implementaciones concretas.</description>
 
     <dependencies>
         <dependency>
@@ -22,7 +22,7 @@
         </dependency>
         <dependency>
             <groupId>itson.parchis</groupId>
-            <artifactId>parchis-reglas-mock</artifactId>
+            <artifactId>parchis-sala</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
