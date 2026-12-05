@@ -3,9 +3,12 @@ package parchis.reglas;
 import parchis.comunicacion.IComunicacion;
 import parchis.comunicacion.ReceptorMensajes;
 import parchis.dtos.EstadoJuegoDTO;
+import parchis.dtos.FasePartida;
+import parchis.dtos.JugadorDTO;
 import parchis.dtos.MensajeDTO;
-import parchis.dtos.ResultadoTurnoDTO;
+import parchis.dtos.PerfilDTO;
 import parchis.dtos.TipoMensaje;
+import parchis.interfaces.IInicioPartida;
 import parchis.interfaces.IReglasParchisFachada;
 import parchis.interfaces.ObservadorReglas;
 import parchis.interfaces.ReglasParchisException;
@@ -14,91 +17,149 @@ import parchis.perfiles.NegocioException;
 import parchis.perfiles.PerfilBO;
 
 import java.io.IOException;
-import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
- * Subsistema Reglas real (Hito 2B). Implementa la MISMA IReglasParchisFachada
- * que el mock, asi que la presentacion no nota el cambio (Liskov).
+ * Subsistema Reglas: CU-03 Lanzar dado y mover ficha, CU-04 Abandonar partida y
+ * CU-05 Terminar partida y registrar estadisticas.
  *
- * <p>Usa al subsistema de comunicacion solo por IComunicacion (no sabe que el
- * estilo es P2P) y guarda el perfil con PerfilBO.</p>
- *
- * <p>Consistencia entre pares: un solo escritor a la vez (el jugador en turno),
- * el valor del dado viaja en el mensaje y un numero de turno ordena los cambios.
- * Un mensaje TURNO fuera de orden o de un jugador sin turno se descarta.</p>
+ * <p>Consistencia entre pares (estilo peer-to-peer, sin arbitro central):</p>
+ * <ul>
+ *   <li>Un solo escritor: solo actua la computadora del jugador en turno.</li>
+ *   <li>Los dados viajan: los valores van en el mensaje DADO; las demas no vuelven a lanzar.</li>
+ *   <li>Acciones numeradas: DADO y MOVER llevan un numero consecutivo; una adelantada espera a la que falta
+ *   y una repetida se descarta.</li>
+ * </ul>
+ * La red se usa solo por IComunicacion y el perfil solo por PerfilBO.
  */
-public class FachadaReglas implements IReglasParchisFachada {
+public class FachadaReglas implements IReglasParchisFachada, IInicioPartida {
 
     private final IComunicacion comunicacion;
     private final PerfilBO perfiles;
+    private final String nombreLocal;
     private final Dado dado;
-    private final String nombrePar;
-    private final EstadoPartida estado = new EstadoPartida();
-    private final List<ValidacionTurno> validaciones;
     private final List<ObservadorReglas> observadores = new CopyOnWriteArrayList<ObservadorReglas>();
+    private final List<ValidacionTurno> validaciones = Arrays.<ValidacionTurno>asList(
+            new PartidaIniciada(), new JugadorActivo(), new TurnoDelJugador());
 
-    public FachadaReglas(IComunicacion comunicacion, PerfilBO perfiles, String nombrePar) {
-        this(comunicacion, perfiles, nombrePar, new Dado(new java.util.Random()));
-    }
+    private Partida partida;
+    private final Map<Integer, MensajeDTO> pendientes = new HashMap<Integer, MensajeDTO>();
+    private boolean estadisticasRegistradas;
+    private PerfilDTO estadisticas;
+    private String avisoEstadisticas;
 
-    FachadaReglas(IComunicacion comunicacion, PerfilBO perfiles, String nombrePar, Dado dado) {
+    public FachadaReglas(IComunicacion comunicacion, PerfilBO perfiles, String nombreLocal, Dado dado) {
         this.comunicacion = comunicacion;
         this.perfiles = perfiles;
-        this.nombrePar = nombrePar;
+        this.nombreLocal = nombreLocal;
         this.dado = dado;
-        this.validaciones = Arrays.<ValidacionTurno>asList(new RivalPresente(), new TurnoDelJugador());
-        comunicacion.suscribir(TipoMensaje.UNIRSE, new ReceptorMensajes() {
+        comunicacion.suscribir(TipoMensaje.DADO, new ReceptorMensajes() {
             @Override
-            public void recibir(MensajeDTO mensaje) {
-                recibirUnion(mensaje);
+            public void recibir(MensajeDTO m) {
+                recibirDado(m);
             }
         });
-        comunicacion.suscribir(TipoMensaje.TURNO, new ReceptorMensajes() {
+        comunicacion.suscribir(TipoMensaje.MOVER, new ReceptorMensajes() {
             @Override
-            public void recibir(MensajeDTO mensaje) {
-                recibirTurno(mensaje);
+            public void recibir(MensajeDTO m) {
+                recibirMovimiento(m);
             }
         });
+        comunicacion.suscribir(TipoMensaje.ABANDONAR, new ReceptorMensajes() {
+            @Override
+            public void recibir(MensajeDTO m) {
+                recibirAbandono(m);
+            }
+        });
+    }
+
+    // ------------------------------------------------------------ IInicioPartida (lo llama Sala, CU-02)
+
+    @Override
+    public synchronized void iniciar(List<JugadorDTO> jugadores) {
+        if (partida == null) {
+            partida = new Partida(jugadores);
+        }
+        notificar(null);
     }
 
     // ------------------------------------------------------------ IReglasParchisFachada
 
     @Override
-    public synchronized EstadoJuegoDTO unirseAPartida(int idJugador, String nombre, String color)
-            throws ReglasParchisException {
-        validarUnion(idJugador, nombre);
-        try {
-            perfiles.obtenerOCrear(nombre, color);
-        } catch (NegocioException e) {
-            throw new ReglasParchisException(Flujo.REGLA_DE_PARTIDA, e.getMessage()
-                    + " Revisa que MySQL este encendido y que exista db.properties.");
+    public EstadoJuegoDTO lanzarDado() throws ReglasParchisException {
+        EstadoJuegoDTO estado;
+        synchronized (this) {
+            validar();
+            if (partida.getFase() != FasePartida.LANZAR_DADO) {
+                throw new ReglasParchisException(Flujo.CU03_DEBE_MOVER_FICHA,
+                        "Ya lanzaste el dado: elige una de las fichas marcadas.");
+            }
+            Tirada tirada = dado.lanzar();
+            partida.aplicarDado(tirada);
+            enviar(TipoMensaje.DADO, partida.getNumeroAccion() + "|" + nombreLocal + "|" + tirada.codigo());
+            estado = despuesDeCambiar();
         }
-        Jugador j = new Jugador(idJugador, nombre.trim(), color, true);
-        estado.agregar(j);
-        enviar(TipoMensaje.UNIRSE, codificarUnion(j));
-        return notificar();
+        notificarEstado(estado);
+        return estado;
     }
 
     @Override
-    public synchronized ResultadoTurnoDTO ejercerTurno(int idJugador) throws ReglasParchisException {
-        for (ValidacionTurno v : validaciones) {
-            v.validar(idJugador, estado);
+    public EstadoJuegoDTO moverFicha(int numeroFicha) throws ReglasParchisException {
+        EstadoJuegoDTO estado;
+        synchronized (this) {
+            validar();
+            if (partida.getFase() != FasePartida.MOVER_FICHA) {
+                throw new ReglasParchisException(Flujo.CU03_DEBE_LANZAR_DADO, "Primero lanza el dado.");
+            }
+            if (!partida.aplicarMovimiento(numeroFicha)) {
+                throw new ReglasParchisException(Flujo.CU03_MOVIMIENTO_INVALIDO,
+                        "Esa ficha no se puede mover. Elige una de las fichas marcadas.");
+            }
+            enviar(TipoMensaje.MOVER, partida.getNumeroAccion() + "|" + nombreLocal + "|" + numeroFicha);
+            estado = despuesDeCambiar();
         }
-        int valor = dado.lanzar();
-        Jugador j = estado.enTurno();
-        int anterior = j.getCasillaActual();
-        estado.aplicarTirada(valor);
-        enviar(TipoMensaje.TURNO, estado.getNumeroTurno() + "|" + idJugador + "|" + valor);
-        notificar();
-        return new ResultadoTurnoDTO(idJugador, valor, anterior, j.getCasillaActual(), estado.enTurno().getId());
+        notificarEstado(estado);
+        return estado;
+    }
+
+    @Override
+    public EstadoJuegoDTO abandonarPartida() throws ReglasParchisException {
+        EstadoJuegoDTO estado;
+        synchronized (this) {
+            new PartidaIniciada().validar(nombreLocal, partida);
+            new JugadorActivo().validar(nombreLocal, partida);
+            partida.abandonar(nombreLocal);
+            enviar(TipoMensaje.ABANDONAR, nombreLocal);
+            registrarEstadisticas(false);
+            estado = partida.aDTO(null);
+        }
+        notificarEstado(estado);
+        return estado;
     }
 
     @Override
     public synchronized EstadoJuegoDTO obtenerEstado() {
-        return estado.aDTO();
+        return partida == null ? null : partida.aDTO(null);
+    }
+
+    @Override
+    public synchronized PerfilDTO obtenerEstadisticas() throws ReglasParchisException {
+        if (avisoEstadisticas != null) {
+            throw new ReglasParchisException(Flujo.CU05_ERROR_ESTADISTICAS, avisoEstadisticas);
+        }
+        if (estadisticas != null) {
+            return estadisticas;
+        }
+        try {
+            return perfiles.consultar(nombreLocal);
+        } catch (NegocioException e) {
+            throw new ReglasParchisException(Flujo.CU05_ERROR_ESTADISTICAS,
+                    e.getMessage() + " Revisa que MySQL este encendido.");
+        }
     }
 
     @Override
@@ -108,84 +169,161 @@ public class FachadaReglas implements IReglasParchisFachada {
         }
     }
 
-    // ------------------------------------------------------------ mensajes de otros pares
-
-    /** UNIRSE: id|nombre|color. Si es alguien nuevo, se registra y se le responde con los jugadores locales. */
-    private synchronized void recibirUnion(MensajeDTO m) {
-        String[] p = m.getContenido().split("\\|", 3);
-        if (p.length < 3) {
-            return;
-        }
-        int id;
-        try {
-            id = Integer.parseInt(p[0]);
-        } catch (NumberFormatException ex) {
-            return;
-        }
-        if (estado.buscar(id) != null || estado.completa()) {
-            return; // ya lo conocemos, o no cabe: se ignora
-        }
-        estado.agregar(new Jugador(id, p[1], p[2], false));
-        for (Jugador local : estado.locales()) {
-            enviar(TipoMensaje.UNIRSE, codificarUnion(local));
-        }
-        notificar();
-    }
-
-    /** TURNO: numeroTurno|idJugador|dado. Se aplica el mismo dado; no se vuelve a tirar. */
-    private synchronized void recibirTurno(MensajeDTO m) {
-        String[] p = m.getContenido().split("\\|");
-        if (p.length < 3) {
-            return;
-        }
-        try {
-            int numero = Integer.parseInt(p[0]);
-            int id = Integer.parseInt(p[1]);
-            int valor = Integer.parseInt(p[2]);
-            Jugador enTurno = estado.enTurno();
-            if (numero != estado.getNumeroTurno() + 1 || enTurno == null || enTurno.getId() != id
-                    || valor < 1 || valor > 6) {
-                System.err.println("[Reglas] Turno descartado (fuera de orden o sin turno): " + m);
+    /**
+     * CU-04, flujo alterno: la computadora de un jugador se desconecto sin avisar
+     * (cerro la ventana o se fue la red). Cada par lo detecta por su cuenta y lo trata como abandono.
+     * Lo conecta la fabrica con el aviso de desconexion del subsistema de comunicacion.
+     */
+    public void jugadorDesconectado(String nombre) {
+        EstadoJuegoDTO estado;
+        synchronized (this) {
+            if (partida == null || !partida.abandonar(nombre)) {
                 return;
             }
-            estado.aplicarTirada(valor);
-            notificar();
-        } catch (NumberFormatException ex) {
-            System.err.println("[Reglas] Turno con formato invalido: " + m);
+            estado = despuesDeCambiar();
         }
+        notificarEstado(estado);
+    }
+
+    // ------------------------------------------------------------ mensajes de otros pares
+
+    /** DADO: numero|jugador|dados (7 y 2 viajan como 72). Se aplican los mismos dados; no se vuelve a lanzar. */
+    private void recibirDado(MensajeDTO m) {
+        recibirAccion(m);
+    }
+
+    /** MOVER: numero|jugador|ficha. */
+    private void recibirMovimiento(MensajeDTO m) {
+        recibirAccion(m);
+    }
+
+    /**
+     * Las acciones llegan por conexiones distintas y pueden adelantarse: si Ana mueve y luego Beto lanza,
+     * el mensaje de Beto puede llegar antes que el de Ana. Una accion adelantada se guarda hasta que
+     * llegue la que falta; una repetida o vieja se descarta.
+     */
+    private void recibirAccion(MensajeDTO m) {
+        EstadoJuegoDTO estado = null;
+        synchronized (this) {
+            int numero = numeroDe(m);
+            if (partida == null || numero <= partida.getNumeroAccion()) {
+                descartar(m);
+                return;
+            }
+            pendientes.put(numero, m);
+            MensajeDTO siguiente;
+            while (!partida.terminada() && (siguiente = pendientes.remove(partida.getNumeroAccion() + 1)) != null) {
+                if (!aplicar(siguiente)) {
+                    descartar(siguiente);
+                    break;
+                }
+                estado = despuesDeCambiar();
+            }
+        }
+        if (estado != null) {
+            notificarEstado(estado);
+        }
+    }
+
+    /** Aplica una accion que ya es la siguiente; valida remitente en turno y fase. */
+    private boolean aplicar(MensajeDTO m) {
+        String[] p = m.getContenido().split("\\|");
+        if (p.length < 3 || !partida.enTurno().getNombre().equals(p[1])) {
+            return false;
+        }
+        int dato;
+        try {
+            dato = Integer.parseInt(p[2]);
+        } catch (NumberFormatException ex) {
+            return false;
+        }
+        if (m.getTipo() == TipoMensaje.DADO) {
+            Tirada tirada = Tirada.deCodigo(dato);
+            if (tirada == null || partida.getFase() != FasePartida.LANZAR_DADO) {
+                return false;
+            }
+            partida.aplicarDado(tirada);
+            return true;
+        }
+        return partida.getFase() == FasePartida.MOVER_FICHA && partida.aplicarMovimiento(dato);
+    }
+
+    private static int numeroDe(MensajeDTO m) {
+        try {
+            return Integer.parseInt(m.getContenido().split("\\|")[0]);
+        } catch (NumberFormatException ex) {
+            return -1;
+        }
+    }
+
+    /** ABANDONAR: jugador. No va numerado: quitar a un jugador da el mismo resultado en cualquier orden. */
+    private void recibirAbandono(MensajeDTO m) {
+        EstadoJuegoDTO estado;
+        synchronized (this) {
+            if (partida == null || !partida.abandonar(m.getContenido().trim())) {
+                return;
+            }
+            estado = despuesDeCambiar();
+        }
+        notificarEstado(estado);
     }
 
     // ------------------------------------------------------------ privados
 
-    private void validarUnion(int idJugador, String nombre) throws ReglasParchisException {
-        if (nombre == null || nombre.trim().isEmpty()) {
-            throw new ReglasParchisException(Flujo.REGLA_DE_PARTIDA, "El jugador debe tener un nombre.");
-        }
-        if (estado.buscar(idJugador) != null) {
-            throw new ReglasParchisException(Flujo.REGLA_DE_PARTIDA, "El jugador " + idJugador + " ya esta en la partida.");
-        }
-        if (estado.completa()) {
-            throw new ReglasParchisException(Flujo.REGLA_DE_PARTIDA, "La partida ya esta llena.");
+    private void validar() throws ReglasParchisException {
+        for (ValidacionTurno v : validaciones) {
+            v.validar(nombreLocal, partida);
         }
     }
 
-    private static String codificarUnion(Jugador j) {
-        return j.getId() + "|" + j.getNombre() + "|" + j.getColor();
+    /** CU-05: al terminar, cada computadora guarda la partida de su jugador local en su MySQL. */
+    private EstadoJuegoDTO despuesDeCambiar() {
+        if (partida.terminada()) {
+            JugadorPartida local = partida.jugador(nombreLocal);
+            if (local != null && !local.isAbandono()) {
+                registrarEstadisticas(nombreLocal.equals(partida.getGanador()));
+            }
+        }
+        return partida.aDTO(null);
+    }
+
+    private void registrarEstadisticas(boolean gano) {
+        if (estadisticasRegistradas) {
+            return;
+        }
+        estadisticasRegistradas = true;
+        try {
+            estadisticas = perfiles.registrarPartida(nombreLocal, gano);
+        } catch (NegocioException e) {
+            avisoEstadisticas = e.getMessage() + " Revisa que MySQL este encendido.";
+            System.err.println("[Reglas] " + avisoEstadisticas);
+        }
     }
 
     private void enviar(TipoMensaje tipo, String contenido) {
         try {
-            comunicacion.enviar(new MensajeDTO(tipo, nombrePar, contenido));
+            comunicacion.enviar(new MensajeDTO(tipo, nombreLocal, contenido));
         } catch (IOException ex) {
             System.err.println("[Reglas] No se pudo enviar " + tipo + ": " + ex.getMessage());
         }
     }
 
-    private EstadoJuegoDTO notificar() {
-        EstadoJuegoDTO dto = estado.aDTO();
-        for (ObservadorReglas o : new ArrayList<ObservadorReglas>(observadores)) {
-            o.juegoActualizado(dto);
+    private void descartar(MensajeDTO m) {
+        System.err.println("[Reglas] Mensaje descartado (fuera de orden o de quien no tiene el turno): " + m);
+    }
+
+    private void notificar(String mensaje) {
+        EstadoJuegoDTO estado = partida == null ? null : partida.aDTO(mensaje);
+        notificarEstado(estado);
+    }
+
+    /** Se avisa fuera del candado para que la vista nunca bloquee a la red. */
+    private void notificarEstado(EstadoJuegoDTO estado) {
+        if (estado == null) {
+            return;
         }
-        return dto;
+        for (ObservadorReglas o : observadores) {
+            o.juegoActualizado(estado);
+        }
     }
 }

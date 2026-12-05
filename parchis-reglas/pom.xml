@@ -12,7 +12,7 @@
 
     <artifactId>parchis-reglas</artifactId>
     <packaging>jar</packaging>
-    <description>Subsistema Reglas real (Hito 2B).</description>
+    <description>Subsistema Reglas: CU-03 Lanzar dados y mover ficha, CU-04 Abandonar y CU-05 Terminar partida.</description>
 
     <dependencies>
         <dependency>

@@ -3,10 +3,10 @@ package parchis.reglas;
 import parchis.interfaces.ReglasParchisException;
 
 /**
- * Una regla que se revisa antes de ejercer un turno (abierto-cerrado:
- * una regla nueva es una clase nueva en la lista, no otro if).
+ * Una precondicion para que el jugador local actue en su turno (CU-03).
+ * Abierto-cerrado: un flujo alterno nuevo es una clase nueva en la lista de FachadaReglas.
  */
 interface ValidacionTurno {
 
-    void validar(int idJugador, EstadoPartida estado) throws ReglasParchisException;
+    void validar(String jugador, Partida partida) throws ReglasParchisException;
 }

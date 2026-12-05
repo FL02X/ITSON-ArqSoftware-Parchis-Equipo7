@@ -18,6 +18,7 @@
         <module>parchis-p2p</module>
         <module>parchis-datos</module>
         <module>parchis-perfiles</module>
+        <module>parchis-reglas</module>
         <module>parchis-sala</module>
     </modules>
 
