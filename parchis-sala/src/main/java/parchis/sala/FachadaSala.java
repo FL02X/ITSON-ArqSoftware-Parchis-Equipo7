@@ -21,12 +21,12 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Subsistema Sala: CU-01 Registrarse y unirse a la sala.
+ * Subsistema Sala: CU-01 Registrarse y unirse a la sala y CU-02 Iniciar partida.
  *
  * <p>La computadora que crea la sala (anfitrion) atiende las solicitudes UNIRSE una por una,
  * reparte los colores y le manda a todos la sala completa (SALA). Quien se une se conecta
  * despues con cada uno de los demas pares, para que en la partida todos esten conectados
- * con todos.</p>
+ * con todos. Al iniciar, el mensaje INICIAR lleva la lista final, asi todos empiezan igual.</p>
  * La red se usa solo por IComunicacion, el perfil solo por PerfilBO y Reglas solo por IInicioPartida.
  */
 public class FachadaSala implements IFachadaSala {
@@ -45,6 +45,8 @@ public class FachadaSala implements IFachadaSala {
     private final List<ObservadorSala> observadores = new CopyOnWriteArrayList<ObservadorSala>();
     private final List<ValidacionRegistro> validacionesRegistro = Arrays.<ValidacionRegistro>asList(
             new NombreValido(), new SalaAbierta(), new NombreLibre(), new SalaConLugar(), new ColorLibre());
+    private final List<ValidacionInicio> validacionesInicio = Arrays.<ValidacionInicio>asList(
+            new SoloAnfitrion(), new MinimoJugadores());
 
     private CountDownLatch respuesta;
     private SalaException rechazo;
@@ -71,6 +73,12 @@ public class FachadaSala implements IFachadaSala {
             @Override
             public void recibir(MensajeDTO m) {
                 recibirSala(m);
+            }
+        });
+        comunicacion.suscribir(TipoMensaje.INICIAR, new ReceptorMensajes() {
+            @Override
+            public void recibir(MensajeDTO m) {
+                recibirInicio(m);
             }
         });
     }
@@ -167,10 +175,21 @@ public class FachadaSala implements IFachadaSala {
 
     // ------------------------------------------------------------ CU-02
 
-    /** CU-02 Iniciar partida: lo integra Diego en el siguiente paso. */
     @Override
     public void iniciarPartida() throws SalaException {
-        throw new SalaException(Flujo.CU02_FALTAN_JUGADORES, "Iniciar partida (CU-02) todavia no esta integrado.");
+        SalaDTO dto;
+        synchronized (this) {
+            new SalaAbierta().validar(null, sala);
+            for (ValidacionInicio v : validacionesInicio) {
+                v.validar(nombreLocal, sala);
+            }
+            sala.iniciar();
+            enviar(TipoMensaje.INICIAR, sala.codificar());
+            mensaje = "La partida empezo.";
+            dto = sala.aDTO(nombreLocal, codigo, mensaje);
+        }
+        inicio.iniciar(dto.getJugadores());
+        notificar(dto);
     }
 
     @Override
@@ -253,6 +272,28 @@ public class FachadaSala implements IFachadaSala {
         if (dto != null) {
             notificar(dto);
         }
+    }
+
+    /** INICIAR: capacidad|iniciada|lista. Todos empiezan con la misma lista que mando el anfitrion. */
+    private void recibirInicio(MensajeDTO m) {
+        String[] p = m.getContenido().split("\\|", 3);
+        if (p.length < 3) {
+            return;
+        }
+        SalaDTO dto;
+        synchronized (this) {
+            if (sala.isIniciada() || !registrado) {
+                return;
+            }
+            sala.reemplazar(Integer.parseInt(p[0]), true, EstadoSala.decodificarLista(p[2]));
+            if (sala.buscar(nombreLocal) == null) {
+                return; // no quedo en la sala
+            }
+            mensaje = "La partida empezo.";
+            dto = sala.aDTO(nombreLocal, codigo, mensaje);
+        }
+        inicio.iniciar(dto.getJugadores());
+        notificar(dto);
     }
 
     // ------------------------------------------------------------ privados
